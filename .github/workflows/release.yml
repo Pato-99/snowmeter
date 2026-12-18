@@ -1,0 +1,72 @@
+# Push a tag like v0.2.0 to build, sign and publish a firmware release. Devices find it via
+# https://github.com/<repo>/releases/latest/download/snowmeter.manifest (pre-releases and
+# drafts are not "latest", so they are not offered to devices).
+#
+# Needs the repository secret OTA_SIGNING_KEY: the content of the private key from
+# tools/ota-keygen.sh, matching the committed ota-public-key.txt.
+name: Release
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+            snowmeter-core -> target
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: espflash
+
+      - name: Version from the tag
+        run: echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+
+      - name: Core tests
+        working-directory: snowmeter-core
+        run: cargo test --target x86_64-unknown-linux-gnu
+
+      - name: Build
+        env:
+          FW_VERSION: ${{ env.VERSION }}
+          OTA_REPO: ${{ github.repository }}
+        run: cargo build --release
+
+      - name: App image
+        run: >
+          espflash save-image --chip esp32c3 --partition-table partitions.csv
+          target/riscv32imc-unknown-none-elf/release/snowmeter snowmeter.bin
+
+      - name: Sign
+        env:
+          OTA_SIGNING_KEY: ${{ secrets.OTA_SIGNING_KEY }}
+        run: |
+          if [ -z "$OTA_SIGNING_KEY" ]; then
+            echo "::error::The repository secret OTA_SIGNING_KEY is not set"
+            exit 1
+          fi
+          umask 077
+          printf '%s\n' "$OTA_SIGNING_KEY" > "$RUNNER_TEMP/ota-signing-key.pem"
+          tools/sign-release.sh snowmeter.bin "$VERSION" "$RUNNER_TEMP/ota-signing-key.pem" > snowmeter.manifest
+          rm -f "$RUNNER_TEMP/ota-signing-key.pem"
+          cat snowmeter.manifest
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "$GITHUB_REF_NAME" snowmeter.bin snowmeter.manifest
+          --title "Snow meter $VERSION" --generate-notes --verify-tag

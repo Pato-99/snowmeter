@@ -1,0 +1,9 @@
+[package]
+name    = "snowmeter-core"
+version = "0.1.0"
+edition = "2024"
+description = "Hardware-independent logic of the snow meter (TF-Luna parser, filtering, settings, setup portal)"
+
+[dependencies]
+ed25519-dalek = { version = "2", default-features = false }
+libm = "0.2.16"

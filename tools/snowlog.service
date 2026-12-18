@@ -1,0 +1,14 @@
+# systemd user service for the measurement logger.
+# Install:  cp tools/snowlog.service ~/.config/systemd/user/ && systemctl --user enable --now snowlog
+# Logs:     journalctl --user -u snowlog -f
+[Unit]
+Description=Snowmeter MQTT measurement logger
+After=network-online.target
+
+[Service]
+ExecStart=/usr/bin/python3 %h/sandbox/snowmeter/tools/snowlog.py --out %h/sandbox/snowmeter/data
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target
